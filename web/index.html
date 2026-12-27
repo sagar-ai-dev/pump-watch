@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pump Watch: fault detection on a water pump</title>
+<meta name="description" content="Finds faults in the sensor data of a real water pump and names the sensors that changed.">
+<style>
+:root{color-scheme:light;--bg:#f6f8fc;--card:#fff;--line:#dde4ee;--ink:#0f1a2c;--ink2:#4b5a70;--blue:#257de0;--red:#c92f31;--fault:rgba(236,70,71,.12);--learn:rgba(75,90,112,.10)}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#070b16;--card:#0f172a;--line:#26334b;--ink:#f1f5fb;--ink2:#9aa7bd;--blue:#5aa3f2;--red:#f47b7c;--fault:rgba(244,123,124,.17);--learn:rgba(154,167,189,.12)}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:1080px;margin:auto;padding:28px 16px 48px}
+h1{font-size:clamp(26px,5vw,36px);line-height:1.15;margin:0 0 8px;letter-spacing:-.02em}
+h2{font-size:18px;margin:0 0 4px}
+p{margin:0 0 12px;max-width:68ch}.soft{color:var(--ink2)}
+a{color:var(--blue)}
+.bar{display:flex;flex-wrap:wrap;gap:12px;align-items:end;margin:20px 0}
+label{display:grid;gap:4px;font-size:14px;color:var(--ink2)}
+select,input[type=file]{font:inherit;font-size:16px;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:9px 10px;min-height:44px;max-width:100%}
+:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px;margin-bottom:16px;min-width:0}
+#verdict{font-size:20px;line-height:1.4;font-weight:600;max-width:60ch;margin:0}
+.key{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:14px;color:var(--ink2);margin:8px 0}
+.key i{display:inline-block;width:16px;height:12px;border-radius:2px;margin-right:6px;vertical-align:-1px}
+.key .ln{height:0;border-top:2px solid var(--blue);vertical-align:4px;border-radius:0}.key .th{border-top:2px dashed var(--red)}
+svg{display:block;width:100%;overflow:visible;touch-action:pan-y}
+svg text{fill:var(--ink2);font-size:12px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:18px 28px;margin-top:12px}
+.s b{font-size:15px;font-weight:600}.s span{color:var(--ink2);font-size:14px;float:right;font-variant-numeric:tabular-nums}
+.scroll{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:15px}th{font-weight:600;color:var(--ink2);font-size:14px}
+th,td{text-align:left;padding:8px 14px 8px 0;border-bottom:1px solid var(--line);white-space:nowrap}td{font-variant-numeric:tabular-nums}td:last-child{white-space:normal;min-width:190px}
+#tip{position:fixed;pointer-events:none;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:7px 10px;font-size:14px;box-shadow:0 4px 14px rgba(0,0,0,.15)}
+#tip b{display:block}.wait{opacity:.5}
+</style>
+</head>
+<body>
+<main>
+<h1>Pump Watch</h1>
+<p class="soft">Sensor recordings from a real water pump test bench. The detector learns what healthy running looks like from the first 400 seconds, then raises an alarm when the pump behaves differently and names the sensors that changed most.</p>
+<div class="bar">
+  <label>Recording <select id="pick"></select></label>
+  <label id="up" hidden>Or check your own CSV <input type="file" id="file" accept=".csv,text/csv"></label>
+</div>
+<section class="card" aria-live="polite"><p id="verdict">Loading…</p></section>
+<section class="card">
+  <h2>Anomaly score</h2>
+  <p class="soft">0 is a typical healthy second. The scale is logarithmic.</p>
+  <div id="score"></div>
+  <div class="key"><span><i class="ln"></i>Score</span><span><i class="ln th"></i>Alarm threshold</span><span><i style="background:var(--learn)"></i>Learning from healthy running</span><span id="faultkey"><i style="background:var(--fault)"></i>Fault made on purpose by the lab</span></div>
+</section>
+<section class="card"><h2>Alarms</h2><div class="scroll"><table id="alarms"></table></div></section>
+<section class="card"><h2>The eight sensors</h2><p class="soft">Average of the last 10 seconds. The value on the right is the latest one, or the one under your pointer.</p><div class="grid" id="sensors"></div></section>
+<p class="soft">Data: <a href="https://github.com/waico/SKAB">SKAB, Skoltech Anomaly Benchmark</a> (GPL-3.0). Code: <a href="https://github.com/sagar-ai-dev/pump-watch">github.com/sagar-ai-dev/pump-watch</a>. Made by Sagar Lal.</p>
+</main>
+<div id="tip" hidden></div>
+<script>
+const $=id=>document.getElementById(id),NS='http://www.w3.org/2000/svg';
+let cur=null,redraw=[];
+const el=(t,a={},p)=>{const e=document.createElementNS(NS,t);for(const k in a)e.setAttribute(k,a[k]);p&&p.append(e);return e};
+const clock=i=>Math.floor(i/60)+':'+String(i%60).padStart(2,'0');
+const smooth=(v,w)=>{let s=0;return v.map((x,i)=>{s+=x;if(i>=w)s-=v[i-w];return s/Math.min(i+1,w)})};
+function chart(box,vals,h,o){
+  const W=Math.max(box.clientWidth,200),L=o.left,B=o.axis?22:4,T=6,n=vals.length;
+  const f=o.log?v=>Math.log10(Math.max(v,0)+1):v=>v,y0=f(o.min),y1=f(o.max);
+  const X=i=>L+(W-L-2)*i/(n-1),Y=v=>T+(h-T-B)*(1-(f(v)-y0)/((y1-y0)||1));
+  const s=el('svg',{width:W,height:h,viewBox:`0 0 ${W} ${h}`,role:'img','aria-label':o.name});
+  const band=(a,b,c)=>el('rect',{x:X(a),y:T,width:Math.max(X(b)-X(a),1),height:h-T-B,style:'fill:'+c},s);
+  band(0,cur.train_rows,'var(--learn)');if(cur.fault)band(...cur.fault,'var(--fault)');
+  for(const t of o.ticks||[]){el('line',{x1:L,x2:W,y1:Y(t),y2:Y(t),style:'stroke:var(--line)'},s);el('text',{x:L-8,y:Y(t)+4,'text-anchor':'end'},s).textContent=t.toLocaleString('en')}
+  if(o.axis){const step=W<500?300:180;for(let i=0;i<n;i+=step)el('text',{x:X(i),y:h-4,'text-anchor':i?'middle':'start'},s).textContent=clock(i)+(i?'':' min')}
+  el('path',{d:vals.map((v,i)=>(i?'L':'M')+X(i).toFixed(1)+' '+Y(v).toFixed(1)).join(''),style:'fill:none;stroke:var(--blue);stroke-width:'+(o.axis?2:1.5),'stroke-linejoin':'round'},s);
+  if(o.line)el('line',{x1:L,x2:W,y1:Y(o.line),y2:Y(o.line),style:'stroke:var(--red);stroke-width:2;stroke-dasharray:6 4'},s);
+  const c=el('line',{y1:T,y2:h-B,style:'stroke:var(--ink2);display:none'},s);
+  s.addEventListener('pointermove',e=>{const r=s.getBoundingClientRect(),i=Math.max(0,Math.min(n-1,Math.round((e.clientX-r.left-L)/(W-L-2)*(n-1))));c.setAttribute('x1',X(i));c.setAttribute('x2',X(i));c.style.display='';o.hover(i,e)});
+  s.addEventListener('pointerleave',()=>{c.style.display='none';o.leave()});
+  box.replaceChildren(s);
+}
+function draw(){
+  const d=cur,sc=d.score,mx=Math.max(...sc,d.threshold*2);
+  const tip=$('tip');
+  chart($('score'),sc,240,{name:'Anomaly score over time',left:44,axis:true,log:true,min:0,max:mx,ticks:[0,10,100,1000,10000].filter(t=>t<=mx),line:d.threshold,
+    hover:(i,e)=>{tip.replaceChildren();const b=document.createElement('b');b.textContent='Score '+sc[i].toFixed(1);tip.append(b,clock(i)+' min');tip.hidden=false;tip.style.left=Math.min(e.clientX+14,innerWidth-120)+'px';tip.style.top=e.clientY-54+'px'},leave:()=>tip.hidden=true});
+  d.sensors.forEach((x,k)=>{const box=$('s'+k),v=x.smooth,out=$('v'+k),show=i=>out.textContent=v[i].toLocaleString('en',{maximumSignificantDigits:4})+' '+x.unit;
+    show(v.length-1);const lo=Math.min(...v),hi=Math.max(...v);
+    chart(box,v,84,{name:x.label+' over time',left:0,min:lo,max:hi,hover:show,leave:()=>show(v.length-1)})});
+}
+function show(d){
+  cur=d;d.sensors.forEach(x=>x.smooth=smooth(x.values,10));
+  const a=d.alarms,sec=n=>n+(n===1?' second':' seconds');let t;
+  if(!a.length)t=d.fault?'No alarm. The fault in this recording was missed.':'No alarm. The pump ran as it did while learning.';
+  else{const inF=d.fault&&a.find(x=>x.start>=d.fault[0]&&x.start<=d.fault[1]),m=inF||a[0];
+    t=`Alarm at ${clock(m.start)} min. ${m.causes[0].sensor} changed most.`;
+    if(d.fault)t+=inF?` The fault began at ${clock(d.fault[0])}, so it took ${sec(m.start-d.fault[0])} to notice.`:' It does not match the fault in this recording.'}
+  $('verdict').textContent=t;$('faultkey').hidden=!d.fault;
+  const T=$('alarms');T.replaceChildren();
+  if(a.length){const row=(c,tag)=>{const r=T.insertRow();c.forEach(x=>{const e=document.createElement(tag);e.textContent=x;r.append(e)})};
+    row(['From','To','Highest score','Sensors that changed most'],'th');
+    a.forEach(x=>row([clock(x.start),clock(x.end),x.peak,x.causes.filter(c=>c.share>=.05).map(c=>`${c.sensor} ${Math.round(c.share*100)}%`).join(', ')],'td'))}
+  else T.insertRow().insertCell().textContent='None in this recording.';
+  $('sensors').replaceChildren(...d.sensors.map((x,k)=>{const s=document.createElement('div');s.className='s';const b=document.createElement('b'),v=document.createElement('span'),c=document.createElement('div');b.textContent=x.label;v.id='v'+k;c.id='s'+k;s.append(v,b,c);return s}));
+  draw();
+}
+let last=0;
+async function get(url,opt){
+  const me=++last;document.querySelector('main').classList.add('wait');
+  try{const r=await fetch(url,opt),j=await r.json();if(me!==last)return;if(!r.ok)throw Error(typeof j.detail==='string'?j.detail:'The server could not read this file.');show(j)}
+  catch(e){if(me===last)$('verdict').textContent=e.message||'Could not load the data.'}
+  finally{if(me===last)document.querySelector('main').classList.remove('wait')}
+}
+$('pick').onchange=e=>get('api/'+e.target.value+'.json');
+$('file').onchange=e=>{const f=e.target.files[0];if(!f)return;const b=new FormData;b.append('file',f);get('api/check',{method:'POST',body:b})};
+new ResizeObserver(()=>cur&&draw()).observe($('score'));
+fetch('api/recordings.json').then(r=>r.json()).then(j=>{$('up').hidden=!j.upload;j.recordings.forEach(n=>{const o=document.createElement('option');o.value=n;const [g,k]=n.split('/');o.textContent=({valve1:'Inlet valve closing',valve2:'Outlet valve closing',other:'Other fault'}[g]||g)+', run '+k;$('pick').append(o)});$('pick').onchange({target:$('pick')})}).catch(()=>$('verdict').textContent='Could not load the list of recordings.');
+</script>
+</body>
+</html>

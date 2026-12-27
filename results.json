@@ -1,0 +1,62 @@
+{
+  "distance": {
+    "f1": 0.728,
+    "false_alarm": 0.02,
+    "missed": 0.417,
+    "auc": 0.862,
+    "recordings": 20,
+    "caught": 15,
+    "median_delay_rows": 62.0,
+    "alarm_before_fault": 1,
+    "top_cause": {
+      "Temperature": 2,
+      "Volume Flow RateRMS": 13
+    }
+  },
+  "pca": {
+    "f1": 0.648,
+    "false_alarm": 0.078,
+    "missed": 0.489,
+    "auc": 0.834,
+    "recordings": 20,
+    "caught": 13,
+    "median_delay_rows": 62.0,
+    "alarm_before_fault": 2,
+    "top_cause": {
+      "Accelerometer1RMS": 1,
+      "Temperature": 6,
+      "Thermocouple": 1,
+      "Voltage": 1,
+      "Volume Flow RateRMS": 4
+    }
+  },
+  "relationships": {
+    "f1": 0.589,
+    "false_alarm": 0.173,
+    "missed": 0.521,
+    "auc": 0.753,
+    "recordings": 20,
+    "caught": 11,
+    "median_delay_rows": 62.0,
+    "alarm_before_fault": 4,
+    "top_cause": {
+      "Temperature": 2,
+      "Thermocouple": 2,
+      "Volume Flow RateRMS": 7
+    }
+  },
+  "forest": {
+    "f1": 0.244,
+    "false_alarm": 0.046,
+    "missed": 0.856,
+    "auc": 0.716,
+    "recordings": 20,
+    "caught": 5,
+    "median_delay_rows": 80.0,
+    "alarm_before_fault": 0,
+    "top_cause": {
+      "Temperature": 3,
+      "Volume Flow RateRMS": 2
+    }
+  }
+}
